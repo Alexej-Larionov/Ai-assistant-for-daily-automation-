@@ -1,11 +1,11 @@
 
 import json
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Body
 from openai import OpenAI, OpenAIError, APIConnectionError
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 from uuid import uuid4
 #from key import api_key, base_url_flex, models_flex
 
@@ -19,9 +19,11 @@ client = OpenAI(
                 api_key="lm-studio"
                 )
 
-MODEL = "local"
+MODEL = "qwen/qwen3-vl-4b"
 TITLE = r"^[А-Яа-яЁёA-Za-z-]+( [А-Яа-яЁёA-Za-z-]+){2,10}$"
 DATE = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+
+TIME = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
 
 #Временное хранилище заметок пока не подключим БД 
 notes = {}
@@ -46,11 +48,13 @@ except APIConnectionError:
 
 class Metadata(BaseModel):
     deadline: date | None = None
+    deadline_time: str | None = Field(default=None, pattern=TIME)
     importance: Importance | None = None
     category: Category | None = None
 
 
 class Note(BaseModel):
+    created_at: AwareDatetime = Field(default_factory=lambda: datetime.now().astimezone())
     title: str | None = Field(default=None)
     message: str = Field(min_length=1)
     metadata: Metadata = Field(default_factory=Metadata)
@@ -63,6 +67,7 @@ class Generated(BaseModel):
     title: str = Field(pattern=TITLE)
     summary: str
     deadline: str | None = Field(pattern=DATE)
+    deadline_time: str | None = Field(pattern=TIME)
     importance: Importance
     category: Category
 
@@ -91,7 +96,22 @@ def set_api_key(key: str = Body(embed=True)):
     api_key = key
     return {"status": "ok"}
     
-    
+@app.post("/llm/local")
+def connect_local(model: str = "qwen/qwen3-vl-4b"):
+    global client, MODEL
+
+    local = OpenAI(base_url="http://localhost:1234/v1", api_key="lm-studio")
+    try:
+        models = local.with_options(timeout=2, max_retries=0).models.list()
+    except OpenAIError as e:
+        raise HTTPException(503, "LM Studio unavailable") from e
+
+    if model not in [m.id for m in models.data]:
+        raise HTTPException(409, {"available_models": [m.id for m in models.data]})
+
+    client, MODEL = local, model
+    return {"backend": "local", "model": MODEL}
+  
 #Ограничиваем ответы LLM как с помощью промптов, так и с помощью constrained decoding через json schema
 
 def generate(note, generation):
@@ -108,7 +128,7 @@ def generate(note, generation):
         
     #запрос к LLM
     
-    response = client.chat.completions.create(
+    response = llm.chat.completions.create(
         model=MODEL,
         temperature=generation.temperature,
         top_p=generation.top_p,
@@ -125,6 +145,9 @@ def generate(note, generation):
                 importance: от 1 (низкая) до 10 (критическая).
                 category: одна из допустимых категорий отражающих суть текста.
                 deadline: дата для напоминания о заметке в формате YYYY-MM-DD или null, если срок неизвестен.
+                deadline_time: время срока в формате HH:MM (24 часа) в часовом поясе now.
+                Если указан только день или время неизвестно, верни null для deadline_time.
+                Относительные сроки отсчитывай от now. Например, через два часа после 23:30 — 01:30 следующего дня.
                 Не изменяй пользовательские значения.
                 Не придумывай отсутствующие факты и даты.
                 """
@@ -132,7 +155,7 @@ def generate(note, generation):
             {
                 "role": "user",
                 "content": json.dumps({
-                    "today": date.today().isoformat(),
+                    "now": note.created_at.isoformat(),
                     "note": note.model_dump(mode="json")
                 }, ensure_ascii=False)
             }
@@ -166,7 +189,7 @@ def create_note(request: NoteRequest):
             if data[field] is None:
                 data[field] = getattr(result, field)
 
-        for field in ("deadline", "importance", "category"):
+        for field in ("deadline", "deadline_time", "importance", "category"):
             if data["metadata"][field] is None:
                 data["metadata"][field] = getattr(result, field)
 
