@@ -1,0 +1,16 @@
+{
+  "started": "2026-12-04T16:11:22.302860+03:00",
+  "label": "baseline",
+  "url": "http://127.0.0.1:8000/notes",
+  "backend": "local",
+  "model": "qwen/qwen3-vl-4b",
+  "cases_sha256": "6d7128c7ec61185053946a1ca866981dca4389f9e33e29eeb4dfe36ff80b4dfa",
+  "total": 20,
+  "finished": "2026-12-04T16:11:53.280764+03:00",
+  "passed": {
+    "date": 18,
+    "time": 15,
+    "deadline_exact": 15,
+    "readback": 20
+  }
+}
