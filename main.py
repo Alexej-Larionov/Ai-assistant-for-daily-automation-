@@ -153,14 +153,19 @@ def generate(note, generation):
                 """
             },
             {
-                "role": "user",
-                "content": json.dumps({
-                    "now": note.created_at.isoformat(),
-                    "note": note.model_dump(mode="json")
-                }, ensure_ascii=False)
-            }
+            "role": "user",
+            "content": f"""<context>
+            {json.dumps({
+                "now": note.created_at.isoformat(),
+                "note": note.model_dump(mode="json")
+            }, ensure_ascii=False)}
+            </context>
+            <response_format>
+            {json.dumps(Generated.model_json_schema(), ensure_ascii=False)}
+            </response_format>"""
+                        }
         ],
-        response_format={
+            response_format={
             "type": "json_schema",
             "json_schema": {
                 "name": "Generated",
