@@ -182,6 +182,5 @@ cython_debug/
 
 #secret
 key.py
-results.json
 test.py
 link.md
